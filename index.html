@@ -408,6 +408,19 @@ td input:focus,td select:focus{outline:none;border-color:var(--mid);background:#
 .pt-who{font-size:13px;color:var(--text-secondary);margin:2px 2px 12px}
 .pt-who b{color:var(--dark);font-family:'IBM Plex Mono',monospace}
 .pt-no{color:var(--muted);font-style:italic}
+.an-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:11px}
+.an-stat{background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:10px 13px;display:flex;flex-direction:column;gap:2px}
+.an-stat b{font-family:'IBM Plex Mono',monospace;font-size:23px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.an-stat span{font-size:11.5px;color:var(--text-secondary);line-height:1.3}
+.an-when{font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--text-secondary);margin:0 2px 12px}
+.an-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.an-col{display:flex;flex-direction:column;gap:5px;min-width:0}
+.an-cap{font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.an-ro{background:var(--bg-input);border:1px solid var(--border);border-radius:9px;padding:10px 13px;font-size:13px;line-height:1.55;color:var(--text);white-space:pre-wrap;min-height:42px}
+.an-ro-empty{color:var(--muted);font-style:italic}
+.an-ro-mgr{margin-top:8px}
+.an-ro-mgr .an-cap{display:block;margin-bottom:4px}
+@media(max-width:900px){.an-cols{grid-template-columns:1fr}}
 .q-legacy{background:var(--bg-input);border:1px dashed var(--border-strong);border-radius:9px;padding:9px 12px;margin:0 0 13px}
 .q-legacy-h{display:block;font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
 .q-legacy p{font-size:12.5px;color:var(--text-secondary);line-height:1.5;margin:0 0 5px;white-space:pre-wrap}
@@ -745,6 +758,7 @@ td input[type=date]{min-width:128px}
       <button class="tab" data-tab="dnes" data-om="1" onclick="switchTab('dnes')" style="display:none">Dnes</button>
       <button class="tab active" data-tab="prep" onclick="switchTab('prep')">Příprava</button>
       <button class="tab" data-tab="record" data-om="1" onclick="switchTab('record')" style="display:none">Záznam 1:1</button>
+      <button class="tab" data-tab="annual" onclick="switchTab('annual')">Roční hodnocení</button>
       <button class="tab" data-tab="tasks" onclick="switchTab('tasks')">Úkoly</button>
       <button class="tab" data-tab="overview" data-om="1" onclick="switchTab('overview')" style="display:none">Přehled (OM)</button>
     </div>
@@ -853,6 +867,12 @@ const SECTION_META={
   "Kvalita":{ic:'gear',c:'orange'},
   "Kvalita (proces / linka)":{ic:'gear',c:'orange'},
   "Continuous Improvement":{ic:'spark',c:'orange'},
+  // roční hodnocení
+  "Rok ve výsledcích":{ic:'chart',c:'blue'},
+  "Silné stránky":{ic:'spark',c:'orange'},
+  "Oblasti rozvoje":{ic:'compass',c:'green'},
+  "Spolupráce":{ic:'people',c:'violet'},
+  "Cíle na příští rok":{ic:'arrow',c:'indigo'},
   // talent / rozvojové 1:1
   "Aktuální stav a motivace":{ic:'chart',c:'blue'},
   "Směr rozvoje":{ic:'compass',c:'green'},
@@ -1022,8 +1042,8 @@ async function doChangePw(){
 // ─── SYNC ────────────────────────────────────────────────────────────
 function setupSync(){
   if(IS_OM(currentUser)){
-    _store={ prep:{}, records:{}, tasks:{}, schedule:{} };
-    ['prep','records','tasks','schedule'].forEach(sec=>{
+    _store={ prep:{}, records:{}, tasks:{}, schedule:{}, annual:{} };
+    ['prep','records','tasks','schedule','annual'].forEach(sec=>{
       db.ref(`${ROOT}/${sec}`).on('value', snap=>{
         _store[sec]=snap.val()||{};
         setSync(true); renderActive();
@@ -1031,8 +1051,8 @@ function setupSync(){
     });
   }else{
     const k=userKey(currentUser);
-    _store={ prep:{}, records:{}, tasks:{} };
-    ['prep','records','tasks'].forEach(sec=>{
+    _store={ prep:{}, records:{}, tasks:{}, annual:{} };
+    ['prep','records','tasks','annual'].forEach(sec=>{
       db.ref(`${ROOT}/${sec}/${k}`).on('value', snap=>{
         _store[sec][k]=snap.val()|| (sec==='tasks'?[]:{});
         setSync(true); renderActive();
@@ -1061,13 +1081,14 @@ function renderActive(){
   if(!currentUser) return;
   const c=document.getElementById('content');
   // Dlaždice těží ze šířky, ale dlouhé formuláře ne — ty si uvnitř drží .pt-form.
-  const wide=['dnes','overview','tasks','prep','record'].includes(activeTab);
+  const wide=['dnes','overview','tasks','prep','record','annual'].includes(activeTab);
   const onepage=['dnes','overview','tasks'].includes(activeTab);
   c.classList.toggle('wide',wide);
   document.getElementById('app').classList.toggle('onepage',onepage);
   if(activeTab==='dnes') c.innerHTML=renderDnes();
   else if(activeTab==='prep') c.innerHTML=renderPrep();
   else if(activeTab==='record') c.innerHTML=renderRecord();
+  else if(activeTab==='annual') c.innerHTML=renderAnnual();
   else if(activeTab==='tasks') c.innerHTML=renderTasks();
   else if(activeTab==='overview') c.innerHTML=renderOverview();
   requestAnimationFrame(()=>document.querySelectorAll('.task-title').forEach(autoGrow));
@@ -1317,7 +1338,7 @@ function fmtStamp(iso,short){
 // Seznam osob vlevo. Řádek nese jméno, roli, stav a čas vyplnění —
 // dlaždicový pás nahoře zabíral třetinu obrazovky a tlačil formulář dolů.
 function personRail(kind,sel){
-  const mk=selMonth();
+  const mk=kind==='annual'?selYear():selMonth();
   const row=u=>{
     const st=personStatus(kind,u,mk);
     return `<button class="rl-row ${sel===u?'on':''}" onclick="tkPick('${escA(u)}')">
@@ -1325,7 +1346,7 @@ function personRail(kind,sel){
       <span class="rl-l2"><i>${esc(deptOf(u))}</i>${st.when?`<span class="rl-when">${st.when}</span>`:''}</span>
     </button>`;
   };
-  const ok=u=>QSETS[USERS[u].roleType];
+  const ok=u=>kind==='annual'||QSETS[USERS[u].roleType];
   const direct=subordinates().filter(u=>ok(u)&&USERS[u].roleType!=='talent');
   const talent=subordinates().filter(u=>ok(u)&&USERS[u].roleType==='talent');
   return `<aside class="md-rail">
@@ -1334,6 +1355,7 @@ function personRail(kind,sel){
 }
 // Stav osoby za daný měsíc — sdílí ho seznam i hlavička detailu.
 function personStatus(kind,u,mk){
+  if(kind==='annual') return annualStatus(u,mk);
   if(kind==='prep'){
     const p=(_store.prep[userKey(u)]||{})[mk]||{};
     const ok=prepFilled(u,mk);
@@ -2237,6 +2259,192 @@ function dnTasksHTML(subs,today){
     : `<div class="dn-ok">Žádné otevřené úkoly z 1:1. 👍</div>`;
   return `<div class="panel"><div class="panel-head">Úkoly z 1:1
     <span style="font-weight:400;opacity:.85">· napříč týmem</span></div><div class="panel-body">${body}</div></div>`;
+}
+
+// ─── ROČNÍ HODNOCENÍ ─────────────────────────────────────────────────
+// Sdílená témata: na totéž odpovídá podřízený (sebehodnocení) i OM.
+// OM pak vidí obě odpovědi vedle sebe. Záměrně bez známkování —
+// citlivé hodnocení lidí zůstává mimo appku, stejně jako u Záznamu.
+const ANNUAL=[
+  ["Rok ve výsledcích",["Co se letos povedlo nejvíc a podle čeho to poznáš?",
+                        "Co se nepovedlo nebo zůstalo nedotažené a proč?"]],
+  ["Silné stránky",["V čem je tvůj největší přínos pro závod?"]],
+  ["Oblasti rozvoje",["Co tě nejvíc brzdí v dalším posunu a co s tím uděláme?"]],
+  ["Spolupráce",["Jak funguje spolupráce napříč útvary a se mnou?"]],
+  ["Cíle na příští rok",["Jaké jsou tvoje 3 priority na příští rok?",
+                         "Podle čeho na konci roku poznáme, že se povedly?"]],
+];
+function curYear(){ return String(new Date().getFullYear()); }
+let _viewYear=null;
+function selYear(){ return _viewYear||curYear(); }
+function annualTarget(){ return IS_OM(currentUser)?_viewUser:currentUser; }
+function annualOf(u,y){ return (((_store.annual||{})[userKey(u)])||{})[y]||{}; }
+function annualOn(u,y){ return !!annualOf(u,y)._on; }
+function annualFilled(rec,pfx){
+  return Object.keys(rec||{}).some(k=>k.indexOf(pfx)===0 && String(rec[k]||'').trim()!=='');
+}
+// Roky, ve kterých má kdokoli data, plus letošek.
+function annualYears(){
+  const set=new Set([curYear()]);
+  Object.keys(_store.annual||{}).forEach(k=>Object.keys(_store.annual[k]||{}).forEach(y=>{
+    if(/^\d{4}$/.test(y)) set.add(y); }));
+  return [...set].sort().reverse();
+}
+function yearBar(){
+  const list=annualYears(), cur=curYear(), sel=selYear();
+  return `<div class="month-bar"><span class="month-lab">Rok</span>
+    <select onchange="_viewYear=(this.value===curYear()?null:this.value);renderActive()">
+      ${list.map(y=>`<option value="${y}" ${y===sel?'selected':''}>${y}${y===cur?' (letošní)':''}</option>`).join('')}
+    </select>
+    ${sel!==cur?`<span class="arch-badge">Archiv — jen pro čtení</span>`:''}</div>`;
+}
+// Stav do seznamu vlevo.
+function annualStatus(u,y){
+  const r=annualOf(u,y);
+  if(!r._on) return {txt:'bez hodnocení',cls:'muted',when:''};
+  const self=annualFilled(r,'s_'), mgr=annualFilled(r,'m_');
+  if(r._done) return {txt:'projednáno',cls:'ok',when:fmtStamp(r._done,true)};
+  if(self&&mgr) return {txt:'k projednání',cls:'navy',when:fmtStamp(r._mgrUpdated,true)};
+  if(self) return {txt:'čeká na tebe',cls:'warn',when:fmtStamp(r._selfUpdated,true)};
+  return {txt:'čeká na sebehodnocení',cls:'warn',when:''};
+}
+// Rok, jak ho vidí data — nic se nevyplňuje ručně.
+function annualSummary(u,y){
+  const rec=_store.records[userKey(u)]||{};
+  let held=0,excused=0,last='';
+  Object.keys(rec).forEach(mk=>{
+    if(!/^\d{4}-\d{2}$/.test(mk)||mk.slice(0,4)!==y) return;
+    const m=rec[mk]||{};
+    if(m._held||recordFilled(u,mk)){ held++; const d=m._held||''; if(d>last) last=d; }
+    else if(m._noF2F) excused++;
+  });
+  const today=todayISO();
+  const ts=tasksOf(u).filter(t=>t.title);
+  const done=ts.filter(t=>t.status==='Hotovo').length;
+  const open=ts.length-done;
+  const late=ts.filter(t=>t.status!=='Hotovo'&&t.due&&t.due<today).length;
+  const cell=(n,lab,sev)=>`<div class="an-stat"><b class="ov-n-${sev}">${n}</b><span>${lab}</span></div>`;
+  return `<div class="panel"><div class="panel-head">Rok ${y} v datech
+    <span style="font-weight:400;opacity:.85">· spočítáno ze záznamů a úkolů</span></div>
+    <div class="panel-body"><div class="an-stats">
+      ${cell(held,'proběhlých 1:1',held>=8?'ok':(held>=4?'navy':'red'))}
+      ${cell(excused,'neproběhlo s důvodem',excused?'amber':'ok')}
+      ${cell(done,'splněných úkolů','ok')}
+      ${cell(open,'otevřených úkolů',open?'navy':'ok')}
+      ${cell(late,'po termínu',late?'red':'ok')}
+      <div class="an-stat"><b class="ov-n-navy" style="font-size:17px">${last?fmtDate(last):'—'}</b><span>poslední 1:1</span></div>
+    </div></div></div>`;
+}
+function toggleAnnual(u){
+  const y=selYear(), k=userKey(u);
+  const all=(_store.annual||{})[k]||{};
+  const rec=Object.assign({},all[y]||{});
+  rec._on=!rec._on;
+  if(!_store.annual) _store.annual={};
+  all[y]=rec; _store.annual[k]=all;
+  persist(`annual/${k}`,all);
+  renderActive();
+}
+function saveAnnual(who){
+  const tu=annualTarget(); if(!tu) return;
+  const y=selYear(), k=userKey(tu);
+  const all=(_store.annual||{})[k]||{};
+  const rec=Object.assign({},all[y]||{});
+  const pfx=who==='self'?'s_':'m_';
+  ANNUAL.forEach((sec,si)=>sec[1].forEach((q,qi)=>{ rec[`${pfx}${si}_${qi}`]=val(`${pfx}${si}_${qi}`); }));
+  if(who==='self') rec._selfUpdated=new Date().toISOString();
+  else { rec._mgrUpdated=new Date().toISOString(); rec._mgrBy=currentUser; }
+  if(!_store.annual) _store.annual={};
+  all[y]=rec; _store.annual[k]=all;
+  persist(`annual/${k}`,all);
+  flash(who==='self'?'an-self-saved':'an-mgr-saved');
+}
+function markAnnualDone(undo){
+  const tu=annualTarget(); if(!tu) return;
+  const y=selYear(), k=userKey(tu);
+  const all=(_store.annual||{})[k]||{};
+  const rec=Object.assign({},all[y]||{});
+  if(undo) delete rec._done; else rec._done=new Date().toISOString();
+  if(!_store.annual) _store.annual={};
+  all[y]=rec; _store.annual[k]=all;
+  persist(`annual/${k}`,all);
+  renderActive();
+}
+
+function renderAnnual(){
+  const isOM=IS_OM(currentUser);
+  const y=selYear(), isArchive=y!==curYear();
+  const tu=annualTarget();
+
+  // ── Podřízený: vlastní sebehodnocení ──
+  if(!isOM){
+    const rec=annualOf(currentUser,y);
+    let h=`<div class="dn-title"><h2>Roční hodnocení — ${y}</h2>
+      <span class="sub">Sebehodnocení vyplň před rozhovorem.</span></div>`;
+    if(!rec._on) return h+`<div class="panel"><div class="panel-body"><div class="empty">Roční hodnocení za rok ${y} tě nečeká.</div></div></div>`;
+    const ro=isArchive||!!rec._done;
+    h+=`<div class="pt-form">`;
+    h+=`<div class="pt-who">${esc(USERS[currentUser].label)} · <b>${y}</b> · ${rec._selfUpdated?`vyplněno <b>${fmtStamp(rec._selfUpdated)}</b>`:'<span class="pt-no">zatím nevyplněno</span>'}</div>`;
+    if(rec._done) h+=`<div class="priv-note">Hodnocení je projednané a uzavřené (${fmtStamp(rec._done)}). Dál se needituje.</div>`;
+    ANNUAL.forEach((sec,si)=>{
+      h+=secOpen(sec[0],si+1);
+      sec[1].forEach((q,qi)=>{
+        h+=`<div class="q-item"><label class="q-label">${gtext(q,currentUser)}</label>
+          <textarea class="q-input" id="s_${si}_${qi}" ${ro?'disabled':''}>${esc(rec[`s_${si}_${qi}`]||'')}</textarea>`;
+        if(rec._done && String(rec[`m_${si}_${qi}`]||'').trim()!==''){
+          h+=`<div class="an-ro an-ro-mgr"><span class="an-cap">Hodnocení manažera</span>${esc(rec[`m_${si}_${qi}`])}</div>`;
+        }
+        h+=`</div>`;
+      });
+      h+=`</div>`;
+    });
+    if(!ro) h+=`<div class="save-bar"><button class="btn btn-primary" onclick="saveAnnual('self')">Uložit sebehodnocení</button>
+      <span class="save-status" id="an-self-saved">✓ Uloženo</span></div>`;
+    return h+`</div>`;
+  }
+
+  // ── OM: seznam vlevo, hodnocení vpravo ──
+  const head=`<div class="dn-title"><h2>Roční hodnocení — ${y}</h2>
+    <span class="sub">Sebehodnocení podřízeného vedle tvého. Bez známkování — to zůstává mimo appku.</span></div>`+yearBar();
+  if(!tu) return head+`<div class="md">`+personRail('annual',null)
+    +`<section class="md-detail">${pickPrompt('jeho roční hodnocení')}</section></div>`;
+
+  const rec=annualOf(tu,y);
+  const ro=isArchive||!!rec._done;
+  let h=head+`<div class="md">`+personRail('annual',tu)+`<section class="md-detail">
+    <div class="md-head">
+      <div class="md-who"><b>${esc(USERS[tu].label)}</b><span>rok ${y}</span></div>
+      <div class="md-act">
+        <button class="dn-btn" onclick="toggleAnnual('${escA(tu)}')">${rec._on?'✓ Má roční hodnocení':'+ Zařadit do hodnocení'}</button>
+        ${rec._on&&!ro?`<button class="btn btn-primary btn-sm" onclick="saveAnnual('mgr')">Uložit</button>
+          <span class="save-status" id="an-mgr-saved">✓ Uloženo</span>`:''}
+        ${rec._on&&!isArchive?`<button class="dn-btn" onclick="markAnnualDone(${rec._done?'true':'false'})">${rec._done?'Znovu otevřít':'Označit za projednané'}</button>`:''}
+      </div>
+    </div>`;
+  if(!rec._on){
+    h+=`<div class="panel"><div class="panel-body"><div class="empty">
+      ${esc(shortName(tu))} nemá za rok ${y} roční hodnocení. Zařadíš ho tlačítkem nahoře.</div></div></div>`;
+    return h+`</section></div>`;
+  }
+  h+=annualSummary(tu,y);
+  if(rec._done) h+=`<div class="priv-note">Projednáno ${fmtStamp(rec._done)}. Podřízený teď vidí i tvoje hodnocení.</div>`;
+  h+=`<div class="an-when">${rec._selfUpdated?`sebehodnocení ${fmtStamp(rec._selfUpdated)}`:'sebehodnocení zatím nevyplněno'}
+    · ${rec._mgrUpdated?`tvoje ${fmtStamp(rec._mgrUpdated)}`:'tvoje zatím nevyplněno'}</div>`;
+  ANNUAL.forEach((sec,si)=>{
+    h+=secOpen(sec[0],si+1);
+    sec[1].forEach((q,qi)=>{
+      const sv=String(rec[`s_${si}_${qi}`]||'').trim();
+      h+=`<div class="q-item"><label class="q-label">${gtext(q,tu)}</label>
+        <div class="an-cols">
+          <div class="an-col"><span class="an-cap">Sebehodnocení — ${esc(shortName(tu))}</span>
+            <div class="an-ro${sv?'':' an-ro-empty'}">${sv?esc(sv):'zatím nevyplněno'}</div></div>
+          <div class="an-col"><span class="an-cap">Tvoje hodnocení</span>
+            <textarea class="q-input" id="m_${si}_${qi}" ${ro?'disabled':''}>${esc(rec[`m_${si}_${qi}`]||'')}</textarea></div>
+        </div></div>`;
+    });
+    h+=`</div>`;
+  });
+  return h+`</section></div>`;
 }
 
 // ─── KOLIZE TERMÍNŮ ──────────────────────────────────────────────────
