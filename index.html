@@ -1065,6 +1065,11 @@ function setSync(ok){
   b.className='sync-badge '+(ok?'sync-ok':'sync-off');
   b.textContent=ok?'● Online':'● Offline';
 }
+// Zapíše jen uvedené klíče a zbytek uzlu nechá být. Set() by přepsal celý
+// uzel tím, co má klient zrovna v paměti — a přepsal by i cizí pole.
+function persistMerge(path,val){
+  db.ref(`${ROOT}/${path}`).update(val).catch(e=>alert('Chyba uložení: '+e.message));
+}
 function persist(path,val){
   db.ref(`${ROOT}/${path}`).set(val).catch(e=>alert('Chyba uložení: '+e.message));
 }
@@ -2338,37 +2343,35 @@ function annualSummary(u,y){
 }
 function toggleAnnual(u){
   const y=selYear(), k=userKey(u);
-  const all=(_store.annual||{})[k]||{};
-  const rec=Object.assign({},all[y]||{});
-  rec._on=!rec._on;
-  if(!_store.annual) _store.annual={};
-  all[y]=rec; _store.annual[k]=all;
-  persist(`annual/${k}`,all);
+  annualApply(k,y,{_on:!annualOn(u,y)});
   renderActive();
 }
 function saveAnnual(who){
   const tu=annualTarget(); if(!tu) return;
   const y=selYear(), k=userKey(tu);
-  const all=(_store.annual||{})[k]||{};
-  const rec=Object.assign({},all[y]||{});
   const pfx=who==='self'?'s_':'m_';
-  ANNUAL.forEach((sec,si)=>sec[1].forEach((q,qi)=>{ rec[`${pfx}${si}_${qi}`]=val(`${pfx}${si}_${qi}`); }));
-  if(who==='self') rec._selfUpdated=new Date().toISOString();
-  else { rec._mgrUpdated=new Date().toISOString(); rec._mgrBy=currentUser; }
-  if(!_store.annual) _store.annual={};
-  all[y]=rec; _store.annual[k]=all;
-  persist(`annual/${k}`,all);
+  // Každá strana zapisuje jen svoje pole — podřízený se nesmí dotknout
+  // hodnocení od OM a naopak.
+  const patch={};
+  ANNUAL.forEach((sec,si)=>sec[1].forEach((q,qi)=>{ patch[`${pfx}${si}_${qi}`]=val(`${pfx}${si}_${qi}`); }));
+  if(who==='self') patch._selfUpdated=new Date().toISOString();
+  else { patch._mgrUpdated=new Date().toISOString(); patch._mgrBy=currentUser; }
+  annualApply(k,y,patch);
   flash(who==='self'?'an-self-saved':'an-mgr-saved');
+}
+// Promítne změnu do lokálního stavu i do databáze.
+function annualApply(k,y,patch){
+  if(!_store.annual) _store.annual={};
+  const all=_store.annual[k]||{};
+  const rec=Object.assign({},all[y]||{},patch);
+  Object.keys(patch).forEach(x=>{ if(patch[x]===null) delete rec[x]; });
+  all[y]=rec; _store.annual[k]=all;
+  persistMerge(`annual/${k}/${y}`,patch);
 }
 function markAnnualDone(undo){
   const tu=annualTarget(); if(!tu) return;
-  const y=selYear(), k=userKey(tu);
-  const all=(_store.annual||{})[k]||{};
-  const rec=Object.assign({},all[y]||{});
-  if(undo) delete rec._done; else rec._done=new Date().toISOString();
-  if(!_store.annual) _store.annual={};
-  all[y]=rec; _store.annual[k]=all;
-  persist(`annual/${k}`,all);
+  // null u update() klíč v databázi smaže
+  annualApply(userKey(tu),selYear(),{_done:undo?null:new Date().toISOString()});
   renderActive();
 }
 
